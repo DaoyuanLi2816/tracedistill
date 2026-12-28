@@ -37,6 +37,10 @@ from typing import Any
 __all__ = [
     "DEFAULT_PROMPT_SUFFIX",
     "strip_boxed",
+    "extract_all_boxed",
+    "extract_boxed",
+    "normalize_answer",
+    "answers_match",
     "build_record",
     "build_records",
 ]
@@ -89,6 +93,88 @@ def strip_boxed(text: str) -> str:
             out.append(text[i : m.end()])  # unbalanced: keep the literal "\boxed{"
             i = m.end()
     return "".join(out)
+
+
+def extract_all_boxed(text: str) -> list[str]:
+    """Extract the inner content of every balanced ``\\boxed{...}`` span in *text*.
+
+    Uses the same brace-depth parser as :func:`strip_boxed`, so nested braces such as
+    ``\\boxed{\\frac{1}{2}}`` or ``\\boxed{\\{1, 2, 3\\}}`` are returned intact. Unterminated
+    ``\\boxed{`` spans are skipped.
+    """
+    found: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        m = _BOXED_START_RE.match(text, i)
+        if not m:
+            i += 1
+            continue
+        depth = 1
+        j = m.end()
+        while j < n and depth > 0:
+            if text[j] == "{":
+                depth += 1
+            elif text[j] == "}":
+                depth -= 1
+            j += 1
+        if depth == 0:
+            found.append(text[m.end() : j - 1])
+            i = j
+        else:
+            i = m.end()
+    return found
+
+
+def extract_boxed(text: str) -> str | None:
+    """Return the content of the final balanced ``\\boxed{...}`` span, or ``None``."""
+    boxes = extract_all_boxed(text)
+    return boxes[-1] if boxes else None
+
+
+def _try_parse_float(raw: str) -> float | None:
+    cleaned = raw.replace(",", "").replace("$", "").replace("%", "").strip().rstrip(".")
+    if not cleaned:
+        return None
+    try:
+        val = float(cleaned)
+    except ValueError:
+        return None
+    return val if math.isfinite(val) else None
+
+
+def normalize_answer(raw: Any) -> str:
+    """Canonical string normalization for comparing boxed and authoritative answers."""
+    if _missing(raw):
+        return ""
+    text = str(raw).strip()
+    if text.startswith("$") and text.endswith("$") and len(text) >= 2:
+        text = text[1:-1].strip()
+    # Unwrap common \text{...} wrappers
+    if text.startswith(r"\text{") and text.endswith("}"):
+        text = text[6:-1].strip()
+    val = _try_parse_float(text)
+    if val is not None:
+        if val == int(val):
+            return str(int(val))
+        return f"{val:.10g}"
+    return " ".join(text.split())
+
+
+def answers_match(pred: Any, gold: Any, *, numeric_tol: float = 1e-4) -> bool:
+    """Return ``True`` when *pred* and *gold* match either numerically or canonically."""
+    if _missing(pred) or _missing(gold):
+        return False
+    p_str = normalize_answer(pred)
+    g_str = normalize_answer(gold)
+    if not p_str or not g_str:
+        return False
+    if p_str == g_str:
+        return True
+    p_num = _try_parse_float(p_str)
+    g_num = _try_parse_float(g_str)
+    if p_num is not None and g_num is not None:
+        return abs(p_num - g_num) <= numeric_tol
+    return False
 
 
 def build_record(

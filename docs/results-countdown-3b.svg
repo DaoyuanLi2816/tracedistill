@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 454" width="960" height="454" role="img" aria-label="tracedistill v0.3.0 Qwen2.5-3B-Instruct 6-arm Countdown study on A100-80GB (n=500 test): zero-shot 3.4%, answer-only SFT 35.4% (18.9 tok), 1-phase trace 30.4% (96.4% parse), 2-phase trace 30.4% (99.6% parse), 30% noisy unfiltered 27.6%, and 30% noisy consistency-filtered 27.0% (600/600 noisy traces caught, 15.5% faster).">
+  <rect width="960" height="454" rx="14" fill="#f8fafc"/>
+  <rect x="1" y="1" width="958" height="452" rx="13" fill="none" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="26" y="36" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="19" font-weight="700" fill="#0f172a">tracedistill v0.3.0 — 3B Symbolic Countdown Study (6 Arms)</text>
+  <text x="26" y="58" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="13.5" fill="#475569">A100-80GB · Qwen2.5-3B-Instruct + LoRA · 2,000 train / 500 held-out test (300 3-num + 200 4-num) · exact AST grading</text>
+  <rect x="26" y="76" width="494" height="352" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+  <text x="44" y="104" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="15" font-weight="700" fill="#0f172a">1. Held-Out Exact Accuracy &amp; Parse Rate</text>
+  <rect x="44" y="115" width="458" height="24" rx="12" fill="#dbeafe"/>
+  <text x="273" y="131" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12" font-weight="700" fill="#1d4ed8">Zero-shot 3.4% → 30.4% trace (99.6% parse) · 35.4% direct</text>
+  <text x="44" y="172" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12" font-weight="500" fill="#334155">Zero-shot (3B-Instruct)</text>
+  <rect x="218" y="159" width="12.2" height="18" rx="4" fill="#94a3b8"/>
+  <text x="237.2" y="172" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11.5" font-weight="700" fill="#475569">3.4% · 35.0% parse</text>
+  <text x="44" y="209" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12" font-weight="700" fill="#0f172a">Answer-only SFT (19 tok)</text>
+  <rect x="218" y="196" width="127.4" height="18" rx="4" fill="#0f766e"/>
+  <text x="352.4" y="209" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11.5" font-weight="700" fill="#0f766e">35.4% · 100.0% parse</text>
+  <text x="44" y="246" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12" font-weight="500" fill="#334155">Trace distill (1-phase)</text>
+  <rect x="218" y="233" width="109.4" height="18" rx="4" fill="#2563eb"/>
+  <text x="334.4" y="246" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11.5" font-weight="700" fill="#2563eb">30.4% · 96.4% parse</text>
+  <text x="44" y="283" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12" font-weight="700" fill="#0f172a">Trace distill (2-phase)</text>
+  <rect x="218" y="270" width="109.4" height="18" rx="4" fill="#1d4ed8"/>
+  <text x="334.4" y="283" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11.5" font-weight="700" fill="#1d4ed8">30.4% · 99.6% parse</text>
+  <text x="44" y="320" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12" font-weight="500" fill="#334155">30% noisy (unfiltered)</text>
+  <rect x="218" y="307" width="99.4" height="18" rx="4" fill="#d97706"/>
+  <text x="324.4" y="320" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11.5" font-weight="700" fill="#d97706">27.6% · 98.2% parse</text>
+  <text x="44" y="357" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12" font-weight="500" fill="#334155">30% noisy (filtered)</text>
+  <rect x="218" y="344" width="97.2" height="18" rx="4" fill="#7c3aed"/>
+  <text x="322.2" y="357" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11.5" font-weight="700" fill="#7c3aed">27.0% · 96.2% parse</text>
+  <line x1="44" y1="392" x2="502" y2="392" stroke="#f1f5f9" stroke-width="1"/>
+  <text x="44" y="412" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11.5" fill="#64748b">Scale: 0–45% accuracy · 95% Wilson CI width ~±4.0 pp (n=500)</text>
+  <rect x="538" y="76" width="396" height="352" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+  <text x="556" y="104" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="15" font-weight="700" fill="#0f172a">2. Key Diagnostic Takeaways</text>
+  <rect x="556" y="115" width="340" height="24" rx="12" fill="#f3e8ff"/>
+  <text x="726" y="131" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12" font-weight="700" fill="#6d28d9">Honest scope: when traces help vs direct SFT</text>
+  <rect x="556" y="154" width="360" height="68" rx="8" fill="#eff6ff"/>
+  <text x="568" y="176" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="700" fill="#1d4ed8">2-Phase Nudge → 99.5% 4-num parse</text>
+  <text x="568" y="195" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11.5" fill="#1e293b">1-phase 4-num parse: 93.0%  →  2-phase: 99.5% (+6.5 pp)</text>
+  <text x="568" y="212" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11" fill="#475569">Same 30.4% accuracy with shorter traces (151.6 vs 154.8 tok)</text>
+  <rect x="556" y="232" width="360" height="68" rx="8" fill="#ecfdf5"/>
+  <text x="568" y="254" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="700" fill="#0f766e">Short Symbolic Target Favors Direct SFT</text>
+  <text x="568" y="273" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11.5" fill="#1e293b">Answer-only SFT: 35.4% (29.0% 4-num) in 18.9 tokens</text>
+  <text x="568" y="290" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11" fill="#475569">Contrast w/ GSM8K: traces win +23 pp on scalar word answers</text>
+  <rect x="556" y="310" width="360" height="68" rx="8" fill="#faf5ff"/>
+  <text x="568" y="332" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="12.5" font-weight="700" fill="#6d28d9">filter_traces: 600/600 Bad Traces Caught</text>
+  <text x="568" y="351" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11.5" fill="#1e293b">100% precision/recall · 15.5% faster wall time (417s vs 494s)</text>
+  <text x="568" y="368" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11" fill="#475569">Decoupled re-boxing keeps unfiltered 27.6% vs filtered 27.0%</text>
+  <line x1="556" y1="392" x2="916" y2="392" stroke="#f1f5f9" stroke-width="1"/>
+  <text x="556" y="412" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="11.5" fill="#64748b">Full JSON: results/countdown-qwen2.5-3b-v0.3.0.json</text>
+</svg>

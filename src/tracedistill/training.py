@@ -26,7 +26,7 @@ from datasets import Dataset as HFDataset
 from torch.utils.data import DataLoader
 from trl import SFTConfig, SFTTrainer
 
-from .data import two_phase_split
+from .data import filter_traces, two_phase_split
 from .formatting import DEFAULT_PROMPT_SUFFIX, build_records
 from .masking import render_prompt_completion, tokenize_with_masked_prompt
 from .sampling import PrecomputedOrderSampler, build_stratified_index_order
@@ -103,7 +103,10 @@ class TwoPhaseConfig:
     phase1: PhaseConfig = field(default_factory=PhaseConfig.train)
     phase2: PhaseConfig = field(default_factory=PhaseConfig.nudge)
     bf16: bool = True
+    fp16: bool = False
     enable_thinking: bool = True
+    filter_inconsistent_traces: bool = False
+    max_cot_len: int | None = None
 
 
 def make_formatting_func(tokenizer, *, enable_thinking: bool = True) -> Callable:
@@ -216,7 +219,8 @@ def _sft_config(phase: PhaseConfig, cfg: TwoPhaseConfig, output_dir: str) -> SFT
         max_grad_norm=phase.max_grad_norm,
         logging_steps=phase.logging_steps,
         save_strategy="no",
-        bf16=cfg.bf16,
+        bf16=cfg.bf16 and not cfg.fp16,
+        fp16=cfg.fp16,
         gradient_checkpointing=True,
         gradient_checkpointing_kwargs={"use_reentrant": False},
         dataloader_num_workers=0,
@@ -269,7 +273,14 @@ def _run_phase(model, tokenizer, df, phase: PhaseConfig, cfg: TwoPhaseConfig, na
     return trainer
 
 
-def train_two_phase(model, tokenizer, df: pd.DataFrame, cfg: TwoPhaseConfig):
+def train_two_phase(
+    model,
+    tokenizer,
+    df: pd.DataFrame,
+    cfg: TwoPhaseConfig,
+    *,
+    return_history: bool = False,
+):
     """Run the full ``Train → Nudge`` schedule on an already-loaded ``model``/``tokenizer``.
 
     *model* must already have a LoRA adapter attached (e.g. via
@@ -279,15 +290,36 @@ def train_two_phase(model, tokenizer, df: pd.DataFrame, cfg: TwoPhaseConfig):
     tokenizer.eos_token``) -- many base-model tokenizers have none by default, and it is
     needed to pad batches in :class:`PromptMaskedCollator`.
     Both phases train the same object; Phase 2 continues from Phase 1's weights. Returns
-    the trained ``model``. Loss is computed only over each example's assistant turn (the
-    ``<think>...</think>\\boxed{...}`` span); see :func:`render_prompt_completion`.
+    the trained ``model`` (or ``(model, history)`` when ``return_history=True``). Loss is
+    computed only over each example's assistant turn (the ``<think>...</think>\\boxed{...}``
+    span); see :func:`render_prompt_completion`.
     """
     if tokenizer.pad_token_id is None:
         raise ValueError(
             "tokenizer.pad_token_id is None; set tokenizer.pad_token (usually to "
             "tokenizer.eos_token) before training."
         )
+    filter_report = None
+    if cfg.filter_inconsistent_traces or cfg.max_cot_len is not None:
+        df, filter_report = filter_traces(
+            df,
+            max_cot_len=cfg.max_cot_len,
+            require_consistent_answer=cfg.filter_inconsistent_traces,
+        )
     phase1_df, phase2_df = two_phase_split(df, cfg.hard_types, seed=cfg.seed)
-    _run_phase(model, tokenizer, phase1_df, cfg.phase1, cfg, "phase1")
-    _run_phase(model, tokenizer, phase2_df, cfg.phase2, cfg, "phase2")
+    t1 = _run_phase(model, tokenizer, phase1_df, cfg.phase1, cfg, "phase1")
+    t2 = _run_phase(model, tokenizer, phase2_df, cfg.phase2, cfg, "phase2")
+    if return_history:
+        history = {
+            "filter_report": filter_report.to_dict() if filter_report is not None else None,
+            "phase1": {
+                "rows": len(phase1_df),
+                "log_history": list(getattr(t1.state, "log_history", [])),
+            },
+            "phase2": {
+                "rows": len(phase2_df),
+                "log_history": list(getattr(t2.state, "log_history", [])),
+            },
+        }
+        return model, history
     return model

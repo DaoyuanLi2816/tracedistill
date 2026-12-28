@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/DaoyuanLi2816/tracedistill/actions/workflows/ci.yml"><img src="https://github.com/DaoyuanLi2816/tracedistill/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://pypi.org/project/tracedistill/"><img src="https://img.shields.io/pypi/v/tracedistill" alt="PyPI"></a>
-  <img src="https://img.shields.io/badge/python-3.10--3.13-blue" alt="Python 3.10 through 3.13">
+  <img src="https://img.shields.io/badge/python-3.10--3.14-blue" alt="Python 3.10 through 3.14">
   <img src="https://img.shields.io/badge/License-MIT-yellow" alt="License: MIT">
   <a href="https://www.kaggle.com/competitions/nvidia-nemotron-model-reasoning-challenge"><img src="https://img.shields.io/badge/Kaggle-Silver%20·%2065%2F4182%20(Top%201.6%25)-C0C0C0" alt="Kaggle Silver"></a>
 </p>
@@ -45,7 +45,8 @@ Four design choices, each implemented as a library piece:
    gradient. A round-robin "deal the cards" order keeps every effective batch type-balanced.
 4. **Architecture-aware LoRA** ([`lora.py`](src/tracedistill/lora.py)). The competition base
    is a hybrid **Mamba-2 + MoE** model, so targets cover the SSM `in_proj/out_proj` *and*
-   attention *and* MLP — the detail a vanilla Llama recipe misses.
+   attention (including Phi-3/4 `qkv_proj`) *and* MLP (including `gate_up_proj`), plus
+   `detect_fused_moe_3d_params` detection for 3D fused MoE weights.
 
 ```mermaid
 flowchart LR
@@ -63,33 +64,48 @@ pip install tracedistill            # light core: numpy / pandas / pyyaml
 pip install "tracedistill[train]"   # + torch / transformers / trl / peft / datasets to train
 ```
 
-The core (`build_records`, completion-only masking, stratified ordering, data splitting,
-target selection, and config validation) is **torch-free** — it imports and unit-tests
-without a GPU stack.
+The core (`build_records`, `extract_boxed`, `filter_traces`, `score_predictions`,
+completion-only masking, stratified ordering, multi-format data loading, target selection,
+and config validation) is **torch-free** — it imports and unit-tests without a GPU stack.
 
 ## 60 seconds
 
 ```python
 import tracedistill as td
 
-# Your data: a DataFrame (or list of dicts) with prompt / generated_cot / answer / type.
-records, types = td.build_records(df)      # the <think>…</think>\boxed{} format contract
-order = td.build_stratified_index_order(types, batch_size=8, seed=42)  # type-balanced order
-targets = td.target_modules_from_model(model)   # attention + Mamba SSM + MLP, auto-detected
+# 1. Load CSV / JSONL / JSON / Parquet traces and optionally drop inconsistent teacher traces.
+df = td.load_cot_data("traces.jsonl")
+clean_df, report = td.filter_traces(df, require_answer_consistency=True)
+
+# 2. Build the <think>…</think>\boxed{} contract, stratified order, and LoRA targets.
+records, types = td.build_records(clean_df)
+order = td.build_stratified_index_order(types, batch_size=8, seed=42)
+targets = td.target_modules_from_model(model)   # attention + Mamba SSM + Phi fused + MLP
 
 # Hard rows intentionally appear in both phases; Phase 2's easy rows are a fresh reserve.
-phase1_df, phase2_df = td.two_phase_split(df, hard_types=["cryptarithm_deduce"], seed=42)
+phase1_df, phase2_df = td.two_phase_split(clean_df, hard_types=["cryptarithm_deduce"], seed=42)
 ```
 
-Full two-phase training on an already-LoRA'd model:
+Full two-phase training and boxed evaluation on an already-LoRA'd model:
 
 ```python
-from tracedistill import TwoPhaseConfig, PhaseConfig, train_two_phase
+from tracedistill import TwoPhaseConfig, PhaseConfig, train_two_phase, evaluate_model
 
 cfg = TwoPhaseConfig(hard_types=["cryptarithm_deduce", "cryptarithm_guess"],
+                     filter_inconsistent_traces=True,
                      phase1=PhaseConfig.train(), phase2=PhaseConfig.nudge())
 train_two_phase(model, tokenizer, df, cfg)   # Phase 2 continues from Phase 1's weights
+
+summary = evaluate_model(model, tokenizer, eval_prompts, eval_answers, max_new_tokens=512)
+print(f"acc={summary.accuracy:.1%} (95% CI {summary.wilson_ci_95}) parse={summary.parse_rate:.1%}")
 ```
+
+> **Practical note on base (non-instruct) models & chat templates:** `evaluate_model`
+> automatically passes `use_cache=True` and includes chat-template stop tokens via
+> `resolve_eos_token_ids` (such as `<|im_end|>`, `<|eot_id|>`, `<end_of_turn>`). If you
+> LoRA-fine-tune a **non-instruct base model** with a frozen `lm_head` using a ChatML
+> template, the base model's `<|im_end|>` embedding may never have been trained — prefer
+> an Instruct backbone (or unfreeze `lm_head` / stop on the model's native EOS token).
 
 ## CLI
 
@@ -145,6 +161,50 @@ versions, hardware, data fingerprints, commit, and per-bucket results are in the
 pip install "tracedistill[train]" datasets
 python examples/gsm8k_trace_distillation.py        # ~45 min on one RTX 4080 (16 GB)
 ```
+
+## Measured: 3B symbolic Countdown study & honest scope (A100-80GB)
+
+To test `tracedistill` at 3B scale **and** probe where verbose synthetic traces do *not* beat
+direct supervision, [`examples/countdown_trace_distillation_3b.py`](examples/countdown_trace_distillation_3b.py)
+evaluates `Qwen/Qwen2.5-3B-Instruct` + LoRA across **6 controlled arms** on a held-out
+500-problem symbolic Countdown test set (300 3-number + 200 4-number targets, exact AST
+grading, 2,000 training pairs, verbatim JSON in
+[`results/countdown-qwen2.5-3b-v0.3.0.json`](results/countdown-qwen2.5-3b-v0.3.0.json)):
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/DaoyuanLi2816/tracedistill/main/docs/results-countdown-3b.svg" alt="tracedistill v0.3.0 3B Countdown 6-arm study: zero-shot 3.4%, answer-only SFT 35.4% in 18.9 tokens, 2-phase trace 30.4% with 99.6% parse rate, and filter_traces catches 600/600 noisy traces while cutting runtime 15.5%." width="92%">
+</p>
+
+| arm (`Qwen2.5-3B-Instruct`, `n=500`) | exact acc | 95% Wilson CI | parse rate | 3-num acc | 4-num acc | avg tokens | wall (s) |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| zero-shot | 3.4% | [2.1%, 5.4%] | 35.0% | 5.7% | 0.0% | 242.2 | 125.0 |
+| **answer-only SFT** | **35.4%** | [31.3%, 39.7%] | **100.0%** | **39.7%** | **29.0%** | **18.9** | 311.3 |
+| trace-distill, 1 phase | 30.4% | [26.5%, 34.6%] | 96.4% | 39.7% | 16.5% | 154.8 | 497.1 |
+| **trace-distill, 2 phase (Train→Nudge)** | **30.4%** | [26.5%, 34.6%] | **99.6%** | **39.7%** | 16.5% | 151.6 | 485.2 |
+| 30% corrupted traces (unfiltered) | 27.6% | [23.9%, 31.7%] | 98.2% | 34.3% | 17.5% | 155.3 | 493.5 |
+| 30% corrupted traces (`filter_traces`) | 27.0% | [23.3%, 31.1%] | 96.2% | 34.0% | 16.5% | 155.8 | **417.2** |
+
+Three honest takeaways that pair directly with the GSM8K table above:
+
+1. **Know when traces help vs when direct SFT wins.** On GSM8K (compressed scalar answers behind
+   multi-step word arithmetic), trace distillation beats answer-only SFT by **+23.0 pp**
+   (`33.0%` vs `10.0%`). On short symbolic Countdown, the target expression itself
+   (`\boxed{(8 - 3) * (6 + 2)}`) *is* the full 19-token derivation, so answer-only SFT reaches
+   `35.4%` (`29.0%` on 4-num) vs `30.4%` (`16.5%` on 4-num) for verbose 155-token search traces.
+   Distill traces when the final answer hides latent reasoning steps — not when the answer
+   already encodes the derivation.
+2. **Two-phase `Train → Nudge` tightens format compliance on hard splits.** Compared to 1-phase
+   trace distillation at equal `30.4%` accuracy, 2-phase lifts overall parse rate from `96.4%`
+   to **`99.6%`** (`+3.2 pp`) and hard 4-number parse rate from `93.0%` to **`99.5%`**
+   (`+6.5 pp`) with slightly shorter rollouts (`151.6` vs `154.8` tokens).
+3. **`filter_traces` + decoupled answer re-boxing complement each other.** Under 30% corrupted
+   traces (600/2,000 poisoned rows), `filter_traces(require_answer_consistency=True)` catches
+   **600 / 600 bad traces (100% precision & recall)** and cuts wall-clock runtime by **15.5%**
+   (`417.2s` vs `493.5s`). Meanwhile, because `build_records` always strips the teacher's boxed
+   answer and re-boxes the authoritative label, even the unfiltered arm stays within 0.6 pp
+   (`27.6%` vs `27.0%`, overlapping 95% CIs) at the cost of training on noisy intermediate
+   reasoning. Use `filter_traces` when you have surplus teacher samples (rejection sampling) or
+   want clean reasoning traces without wasting compute on corrupted generations.
 
 ## The competition result
 

@@ -9,12 +9,25 @@ phase while intentionally keeping every hard example in both phases.
 
 from __future__ import annotations
 
+import math
 import random
 from collections.abc import Iterable
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
 
 import pandas as pd
 
-__all__ = ["CANONICAL_COLUMNS", "load_cot_csv", "two_phase_split"]
+from .formatting import answers_match, extract_boxed, strip_boxed
+
+__all__ = [
+    "CANONICAL_COLUMNS",
+    "FilterReport",
+    "load_cot_csv",
+    "load_cot_data",
+    "filter_traces",
+    "two_phase_split",
+]
 
 #: The columns :func:`tracedistill.formatting.build_records` expects by default.
 CANONICAL_COLUMNS = ("prompt", "generated_cot", "answer", "type")
@@ -35,6 +48,119 @@ def load_cot_csv(path: str, *, require_columns: bool = True) -> pd.DataFrame:
                 f"found {list(df.columns)}. Expected {list(CANONICAL_COLUMNS)}."
             )
     return df
+
+
+def load_cot_data(path: str, *, require_columns: bool = True) -> pd.DataFrame:
+    """Read a trace-distillation dataset from ``.csv``, ``.jsonl``/``.json``, or ``.parquet``."""
+    suffix = Path(path).suffix.lower()
+    if suffix == ".parquet":
+        df = pd.read_parquet(path)
+    elif suffix in {".jsonl", ".ndjson"}:
+        df = pd.read_json(path, lines=True)
+    elif suffix == ".json":
+        df = pd.read_json(path)
+    else:
+        return load_cot_csv(path, require_columns=require_columns)
+
+    if require_columns:
+        missing = [c for c in CANONICAL_COLUMNS if c not in df.columns]
+        if missing:
+            raise ValueError(
+                f"Dataset {path!r} is missing required columns {missing}; "
+                f"found {list(df.columns)}. Expected {list(CANONICAL_COLUMNS)}."
+            )
+    return df
+
+
+@dataclass
+class FilterReport:
+    """Summary of trace-quality filtering / rejection sampling."""
+
+    total: int
+    kept: int
+    dropped_missing_or_short: int = 0
+    dropped_too_long: int = 0
+    dropped_inconsistent: int = 0
+    dropped_duplicate: int = 0
+
+    def to_dict(self) -> dict[str, int]:
+        return asdict(self)
+
+
+def _is_missing(value: Any) -> bool:
+    return value is None or (isinstance(value, float) and math.isnan(value))
+
+
+def filter_traces(
+    df: pd.DataFrame,
+    *,
+    prompt_key: str = "prompt",
+    cot_key: str = "generated_cot",
+    answer_key: str = "answer",
+    min_cot_len: int = 5,
+    max_cot_len: int | None = None,
+    require_consistent_answer: bool = False,
+    require_boxed_in_cot: bool = False,
+    deduplicate_prompts: bool = False,
+    numeric_tol: float = 1e-4,
+) -> tuple[pd.DataFrame, FilterReport]:
+    """Filter teacher traces before distillation (rejection sampling + length/dedup hygiene).
+
+    When ``require_consistent_answer=True``, any trace containing a ``\\boxed{...}``
+    conclusion that disagrees with the authoritative ``answer`` is dropped rather than
+    silently rewriting a wrong derivation's final box. Set ``require_boxed_in_cot=True``
+    to also reject traces that omit ``\\boxed{...}`` entirely.
+    """
+    kept_indices: list[Any] = []
+    seen_prompts: set[str] = set()
+    dropped_short = 0
+    dropped_long = 0
+    dropped_inconsistent = 0
+    dropped_dup = 0
+
+    for idx, row in df.iterrows():
+        cot = row[cot_key]
+        if _is_missing(cot):
+            dropped_short += 1
+            continue
+        cot_str = str(cot)
+        if not cot_str or cot_str == "nan":
+            dropped_short += 1
+            continue
+        cleaned = strip_boxed(cot_str).strip()
+        if len(cleaned) < min_cot_len:
+            dropped_short += 1
+            continue
+        if max_cot_len is not None and len(cleaned) > max_cot_len:
+            dropped_long += 1
+            continue
+        if require_consistent_answer or require_boxed_in_cot:
+            boxed = extract_boxed(cot_str)
+            if boxed is None:
+                if require_boxed_in_cot:
+                    dropped_inconsistent += 1
+                    continue
+            elif not answers_match(boxed, row[answer_key], numeric_tol=numeric_tol):
+                dropped_inconsistent += 1
+                continue
+        if deduplicate_prompts:
+            pkey = str(row[prompt_key]).strip()
+            if pkey in seen_prompts:
+                dropped_dup += 1
+                continue
+            seen_prompts.add(pkey)
+        kept_indices.append(idx)
+
+    filtered = df.loc[kept_indices].reset_index(drop=True)
+    report = FilterReport(
+        total=len(df),
+        kept=len(filtered),
+        dropped_missing_or_short=dropped_short,
+        dropped_too_long=dropped_long,
+        dropped_inconsistent=dropped_inconsistent,
+        dropped_duplicate=dropped_dup,
+    )
+    return filtered, report
 
 
 def two_phase_split(

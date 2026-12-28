@@ -32,8 +32,8 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -e .[test,dev]
-      - run: ruff check src tests examples
-      - run: ruff format --check src tests examples
+      - run: ruff check src tests examples scripts
+      - run: ruff format --check src tests examples scripts
       - run: python -m build
       - run: twine check dist/*
 

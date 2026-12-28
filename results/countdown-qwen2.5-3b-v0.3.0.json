@@ -1,0 +1,225 @@
+{
+  "schema_version": 2,
+  "generated_at": "2026-12-28T00:59:06.091667+00:00",
+  "git_commit": "cfb09e2b0d62b6fab1222c0209e9ff94aa4b7506",
+  "config": {
+    "model": "Qwen/Qwen2.5-3B-Instruct",
+    "train_size": 2000,
+    "test_size": 500,
+    "epochs": 2,
+    "lr": 0.0001,
+    "nudge_lr": 1e-05,
+    "batch_size": 8,
+    "grad_accum": 1,
+    "eval_batch_size": 64,
+    "max_new_tokens": 256,
+    "noise_fraction": 0.3,
+    "seed": 42,
+    "work_dir": "/content/tracedistill_countdown_work",
+    "out": "/content/tracedistill_countdown_3b_v030.json"
+  },
+  "data": {
+    "dataset": "synthetic_countdown_3num_4num",
+    "train_rows": 2000,
+    "test_rows": 500,
+    "train_types": {
+      "3num": 1200,
+      "4num": 800
+    },
+    "test_types": {
+      "3num": 300,
+      "4num": 200
+    },
+    "train_fingerprint": "4b193457b28cc278f6fa9e5f5ac4a9f930709094d28cd159f17ae65047432b3e",
+    "test_fingerprint": "8a6f0a2da70ae3cff8757c113bc6e0c0db5b97666ce34bec642004de0e79624a"
+  },
+  "environment": {
+    "python": "3.13.18",
+    "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+    "packages": {
+      "tracedistill": "0.3.0",
+      "torch": "2.14.1+cu130",
+      "transformers": "5.24.1",
+      "trl": "1.20.0",
+      "peft": "0.22.0",
+      "datasets": "5.0.1"
+    },
+    "cuda": "13.0",
+    "gpu": "NVIDIA A100-SXM4-80GB",
+    "vram_gib": 79.25
+  },
+  "results": {
+    "zero_shot": {
+      "accuracy": 0.034,
+      "parse_rate": 0.35,
+      "n": 500,
+      "correct": 17,
+      "parsed": 175,
+      "avg_gen_tokens": 242.2,
+      "wilson_ci_95": [
+        0.0213,
+        0.0538
+      ],
+      "by_type": {
+        "3num": {
+          "accuracy": 0.0567,
+          "parse_rate": 0.4767,
+          "n": 300,
+          "correct": 17
+        },
+        "4num": {
+          "accuracy": 0.0,
+          "parse_rate": 0.16,
+          "n": 200,
+          "correct": 0
+        }
+      },
+      "wall_seconds": 124.98
+    },
+    "answer_only_sft": {
+      "accuracy": 0.354,
+      "parse_rate": 1.0,
+      "n": 500,
+      "correct": 177,
+      "parsed": 500,
+      "avg_gen_tokens": 18.9,
+      "wilson_ci_95": [
+        0.3133,
+        0.3969
+      ],
+      "by_type": {
+        "3num": {
+          "accuracy": 0.3967,
+          "parse_rate": 1.0,
+          "n": 300,
+          "correct": 119
+        },
+        "4num": {
+          "accuracy": 0.29,
+          "parse_rate": 1.0,
+          "n": 200,
+          "correct": 58
+        }
+      },
+      "wall_seconds": 311.26
+    },
+    "trace_distill_1phase": {
+      "accuracy": 0.304,
+      "parse_rate": 0.964,
+      "n": 500,
+      "correct": 152,
+      "parsed": 482,
+      "avg_gen_tokens": 154.8,
+      "wilson_ci_95": [
+        0.2653,
+        0.3457
+      ],
+      "by_type": {
+        "3num": {
+          "accuracy": 0.3967,
+          "parse_rate": 0.9867,
+          "n": 300,
+          "correct": 119
+        },
+        "4num": {
+          "accuracy": 0.165,
+          "parse_rate": 0.93,
+          "n": 200,
+          "correct": 33
+        }
+      },
+      "wall_seconds": 497.06
+    },
+    "trace_distill_2phase": {
+      "accuracy": 0.304,
+      "parse_rate": 0.996,
+      "n": 500,
+      "correct": 152,
+      "parsed": 498,
+      "avg_gen_tokens": 151.6,
+      "wilson_ci_95": [
+        0.2653,
+        0.3457
+      ],
+      "by_type": {
+        "3num": {
+          "accuracy": 0.3967,
+          "parse_rate": 0.9967,
+          "n": 300,
+          "correct": 119
+        },
+        "4num": {
+          "accuracy": 0.165,
+          "parse_rate": 0.995,
+          "n": 200,
+          "correct": 33
+        }
+      },
+      "wall_seconds": 485.23,
+      "phase1_rows": 1200,
+      "phase2_rows": 1600
+    },
+    "noisy_30pct_unfiltered": {
+      "accuracy": 0.276,
+      "parse_rate": 0.982,
+      "n": 500,
+      "correct": 138,
+      "parsed": 491,
+      "avg_gen_tokens": 155.3,
+      "wilson_ci_95": [
+        0.2386,
+        0.3168
+      ],
+      "by_type": {
+        "3num": {
+          "accuracy": 0.3433,
+          "parse_rate": 0.98,
+          "n": 300,
+          "correct": 103
+        },
+        "4num": {
+          "accuracy": 0.175,
+          "parse_rate": 0.985,
+          "n": 200,
+          "correct": 35
+        }
+      },
+      "wall_seconds": 493.54
+    },
+    "noisy_30pct_consistency_filtered": {
+      "accuracy": 0.27,
+      "parse_rate": 0.962,
+      "n": 500,
+      "correct": 135,
+      "parsed": 481,
+      "avg_gen_tokens": 155.8,
+      "wilson_ci_95": [
+        0.2329,
+        0.3106
+      ],
+      "by_type": {
+        "3num": {
+          "accuracy": 0.34,
+          "parse_rate": 0.9933,
+          "n": 300,
+          "correct": 102
+        },
+        "4num": {
+          "accuracy": 0.165,
+          "parse_rate": 0.915,
+          "n": 200,
+          "correct": 33
+        }
+      },
+      "wall_seconds": 417.17,
+      "filter_report": {
+        "total": 2000,
+        "kept": 1400,
+        "dropped_missing_or_short": 0,
+        "dropped_too_long": 0,
+        "dropped_inconsistent": 600,
+        "dropped_duplicate": 0
+      }
+    }
+  }
+}

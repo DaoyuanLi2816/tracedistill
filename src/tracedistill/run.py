@@ -50,7 +50,10 @@ class RunConfig:
     max_length: int = 8192
     seed: int = 42
     bf16: bool = True
+    fp16: bool = False
     enable_thinking: bool = True
+    filter_inconsistent_traces: bool = False
+    max_cot_len: int | None = None
     phase1: dict[str, Any] = field(default_factory=dict)  # PhaseConfig.train() overrides
     phase2: dict[str, Any] = field(default_factory=dict)  # PhaseConfig.nudge() overrides
     # model loading
@@ -97,18 +100,27 @@ def load_config(path: str) -> RunConfig:
         raise ValueError("max_length must be positive.")
     if cfg.lora_rank <= 0 or cfg.lora_alpha <= 0:
         raise ValueError("lora_rank and lora_alpha must be positive.")
+    if cfg.max_cot_len is not None and cfg.max_cot_len <= 0:
+        raise ValueError("max_cot_len must be positive when set.")
     return cfg
 
 
 def summarize_data(cfg: RunConfig) -> dict[str, Any]:
     """Validate a run's dataset and return a GPU-free preflight summary."""
-    from .data import load_cot_csv, two_phase_split
+    from .data import filter_traces, load_cot_data, two_phase_split
     from .formatting import build_records
 
-    df = load_cot_csv(cfg.data_path)
+    df = load_cot_data(cfg.data_path)
+    filter_report = None
+    if cfg.filter_inconsistent_traces or cfg.max_cot_len is not None:
+        df, filter_report = filter_traces(
+            df,
+            max_cot_len=cfg.max_cot_len,
+            require_consistent_answer=cfg.filter_inconsistent_traces,
+        )
     records, types = build_records(df)
     phase1_df, phase2_df = two_phase_split(df, cfg.hard_types, seed=cfg.seed)
-    return {
+    summary: dict[str, Any] = {
         "data_path": cfg.data_path,
         "rows": len(df),
         "usable_records": len(records),
@@ -122,7 +134,11 @@ def summarize_data(cfg: RunConfig) -> dict[str, Any]:
         "hard_types": list(cfg.hard_types),
         "completion_only_loss": True,
         "max_length": cfg.max_length,
+        "filter_inconsistent_traces": cfg.filter_inconsistent_traces,
     }
+    if filter_report is not None:
+        summary["filter_report"] = filter_report.to_dict()
+    return summary
 
 
 def _build_model(cfg: RunConfig):
@@ -164,9 +180,13 @@ def _build_model(cfg: RunConfig):
         except ImportError:
             pass  # fall through to transformers + peft
 
+    import warnings
+
     import torch
-    from peft import LoraConfig, get_peft_model
+    from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
     from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    from .lora import detect_fused_moe_3d_params
 
     tokenizer = AutoTokenizer.from_pretrained(
         cfg.base_model, trust_remote_code=cfg.trust_remote_code
@@ -175,16 +195,37 @@ def _build_model(cfg: RunConfig):
         tokenizer.pad_token = tokenizer.eos_token
     # transformers renamed the `torch_dtype` argument to `dtype`; try the new name and
     # fall back to the old one so the library works across the supported transformers range.
-    _dt = torch.bfloat16 if cfg.bf16 else None
-    _load_kwargs = dict(
+    _dt = torch.float16 if cfg.fp16 else (torch.bfloat16 if cfg.bf16 else None)
+    _load_kwargs: dict[str, Any] = dict(
         trust_remote_code=cfg.trust_remote_code, attn_implementation=cfg.attn_implementation
     )
+    if cfg.load_in_4bit:
+        from transformers import BitsAndBytesConfig
+
+        _load_kwargs["quantization_config"] = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_use_double_quant=True,
+            bnb_4bit_compute_dtype=_dt or torch.bfloat16,
+        )
+        _load_kwargs["device_map"] = "auto"
     try:
         model = AutoModelForCausalLM.from_pretrained(cfg.base_model, dtype=_dt, **_load_kwargs)
     except TypeError:
         model = AutoModelForCausalLM.from_pretrained(
             cfg.base_model, torch_dtype=_dt, **_load_kwargs
         )
+    if cfg.load_in_4bit:
+        fused_3d = detect_fused_moe_3d_params(model)
+        if fused_3d:
+            warnings.warn(
+                f"Detected {len(fused_3d)} fused 3D MoE expert parameters under load_in_4bit=True; "
+                "bitsandbytes skips 3D expert tensors and prepare_model_for_kbit_training upcasts "
+                "them to FP32 (~2x VRAM vs BF16 LoRA). Consider load_in_4bit=False with bf16=True.",
+                UserWarning,
+                stacklevel=2,
+            )
+        model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
     targets = (
         list(cfg.target_modules)
         if cfg.target_modules
@@ -235,11 +276,11 @@ def run(cfg: RunConfig) -> None:
     """Execute a full training run from a :class:`RunConfig`."""
     import os
 
-    from .data import load_cot_csv
+    from .data import load_cot_data
     from .training import PhaseConfig, TwoPhaseConfig, train_two_phase
 
     model, tokenizer = _build_model(cfg)
-    df = load_cot_csv(cfg.data_path)
+    df = load_cot_data(cfg.data_path)
     two_phase = TwoPhaseConfig(
         hard_types=list(cfg.hard_types),
         output_dir=cfg.output_dir,
@@ -252,7 +293,10 @@ def run(cfg: RunConfig) -> None:
         phase1=PhaseConfig.train(**cfg.phase1),
         phase2=PhaseConfig.nudge(**cfg.phase2),
         bf16=cfg.bf16,
+        fp16=cfg.fp16,
         enable_thinking=cfg.enable_thinking,
+        filter_inconsistent_traces=cfg.filter_inconsistent_traces,
+        max_cot_len=cfg.max_cot_len,
     )
     train_two_phase(model, tokenizer, df, two_phase)
 
